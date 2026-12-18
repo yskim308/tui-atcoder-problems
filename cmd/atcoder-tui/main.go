@@ -9,18 +9,9 @@ import (
 	"github.com/young/tui-atcoder-problems/internal/api"
 	"github.com/young/tui-atcoder-problems/internal/cache"
 	"github.com/young/tui-atcoder-problems/internal/config"
-	"github.com/young/tui-atcoder-problems/internal/domain"
 	"github.com/young/tui-atcoder-problems/internal/tui"
+	"github.com/young/tui-atcoder-problems/internal/tui/user"
 )
-
-// placeholderUserView is temporarily used until internal/tui/user is wired in.
-type placeholderUserView struct{}
-
-func (p placeholderUserView) SetData(string, *domain.Index, []api.Submission, []api.RatingEntry, bool) {
-}
-func (p placeholderUserView) SetSize(int, int)                 {}
-func (p placeholderUserView) Update(tea.Msg) (tui.UserView, tea.Cmd) { return p, nil }
-func (p placeholderUserView) View() string                     { return "User tab coming next..." }
 
 func main() {
 	userFlag := flag.String("user", "", "AtCoder handle to load")
@@ -42,7 +33,7 @@ func main() {
 	}
 
 	client := api.NewClient()
-	app := tui.NewApp(client, store, cfg, placeholderUserView{}, *refreshFlag)
+	app := tui.NewApp(client, store, cfg, user.New(), *refreshFlag)
 
 	p := tea.NewProgram(app, tea.WithAltScreen())
 	if _, err := p.Run(); err != nil {
