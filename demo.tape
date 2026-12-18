@@ -9,7 +9,7 @@ Set Theme "OneDark"
 Set TypingSpeed 40ms
 
 Hide
-Type "./atcoder-tui --user chokudai"
+Type "./atcoder-tui --user yskim308"
 Enter
 Sleep 4s
 Show
