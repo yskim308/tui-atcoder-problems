@@ -24,6 +24,7 @@ type Model struct {
 	index               *domain.Index
 	subs                []api.Submission
 	history             []api.RatingEntry
+	acRank              *api.RankInfo
 	excludeExperimental bool
 	recLimitIdx         int // index into recLimits (10, 50, 100)
 
@@ -52,11 +53,12 @@ func New() *Model {
 }
 
 // SetData updates all backing data and recomputes recommendations and statistics.
-func (m *Model) SetData(user string, idx *domain.Index, subs []api.Submission, history []api.RatingEntry, excludeExperimental bool) {
+func (m *Model) SetData(user string, idx *domain.Index, subs []api.Submission, history []api.RatingEntry, acRank *api.RankInfo, excludeExperimental bool) {
 	m.handle = user
 	m.index = idx
 	m.subs = subs
 	m.history = history
+	m.acRank = acRank
 	m.excludeExperimental = excludeExperimental
 	m.recompute()
 	m.refreshContent()
@@ -66,9 +68,9 @@ func (m *Model) SetData(user string, idx *domain.Index, subs []api.Submission, h
 func (m *Model) SetSize(w, h int) {
 	m.width = w
 	m.height = h
-	// Reserve 2 lines for the User header bar.
+	// Reserve 3 lines: User profile bar (1) + section pills bar (1) + blank separator (1).
 	m.vp.Width = max(20, w)
-	m.vp.Height = max(5, h-2)
+	m.vp.Height = max(5, h-3)
 	m.refreshContent()
 }
 
@@ -271,12 +273,53 @@ func (m *Model) Update(msg tea.Msg) (tui.UserView, tea.Cmd) {
 	return m, cmd
 }
 
-// View renders the User tab header + scrollable body.
+// View renders the User profile banner + section pills + scrollable body.
 func (m *Model) View() string {
 	if m.width <= 0 || m.height <= 0 {
 		return ""
 	}
-	return m.renderHeader() + "\n\n" + m.vp.View()
+	return m.renderProfileBar() + "\n" + m.renderHeader() + "\n\n" + m.vp.View()
+}
+
+func (m *Model) renderProfileBar() string {
+	muted := lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E"))
+	if strings.TrimSpace(m.handle) == "" {
+		return muted.Render(" No user selected · press 'u' to set your AtCoder handle")
+	}
+
+	rating, isRated := domain.CurrentRating(m.history)
+	tier := domain.TierUnrated
+	if isRated {
+		tier = domain.TierForDifficulty(rating)
+	}
+	userColor := tierColor(tier)
+	if !isRated {
+		userColor = lipgloss.Color("#E5E9F0")
+	}
+
+	namePart := lipgloss.NewStyle().Bold(true).Foreground(userColor).Render(" @" + m.handle)
+
+	var ratingPart string
+	if isRated {
+		topPct := domain.RatingTopPercent(rating)
+		pctStr := fmt.Sprintf("Top %.1f%%", topPct)
+		if topPct < 0.1 {
+			pctStr = fmt.Sprintf("Top %.2f%%", topPct)
+		}
+		ratingPart = muted.Render("  ·  Rating: ") +
+			lipgloss.NewStyle().Bold(true).Foreground(userColor).Render(fmt.Sprintf("%d (%s)", rating, tier.Info().Name)) +
+			muted.Render("  ·  ") +
+			lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#E5E9F0")).Render(pctStr)
+	} else {
+		ratingPart = muted.Render("  ·  Rating: Unrated")
+	}
+
+	acPart := muted.Render(fmt.Sprintf("  ·  AC: %d", m.stats.TotalUniqueAC))
+	if m.acRank != nil && m.acRank.Rank >= 0 {
+		acPart += muted.Render(fmt.Sprintf(" (Rank #%d)", m.acRank.Rank+1))
+	}
+
+	return namePart + ratingPart + acPart
 }
 
 func (m *Model) renderHeader() string {

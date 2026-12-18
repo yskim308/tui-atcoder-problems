@@ -73,6 +73,12 @@ type RatingEntry struct {
 	EndTime           string `json:"EndTime"`
 }
 
+// RankInfo represents kenkoooo's v3/user/ac_rank response.
+type RankInfo struct {
+	Count int `json:"count"`
+	Rank  int `json:"rank"` // 0-indexed rank
+}
+
 // Resources bundles all static datasets loaded from kenkoooo.
 type Resources struct {
 	Contests        []Contest

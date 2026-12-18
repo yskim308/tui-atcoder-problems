@@ -112,3 +112,42 @@ func SolveProbability(userRating float64, model api.ProblemModel) (float64, bool
 	}
 	return 1.0 / (1.0 + math.Exp(x)), true
 }
+
+// ratingTopAnchors maps AtCoder algorithm rating thresholds to approximate "Top X%" percentiles
+// based on AtCoder's active rated user distribution.
+var ratingTopAnchors = [][2]float64{
+	{0, 100.0},
+	{200, 72.0},
+	{400, 45.0},
+	{800, 22.0},
+	{1200, 11.0},
+	{1600, 5.0},
+	{2000, 2.0},
+	{2400, 0.8},
+	{2800, 0.3},
+	{3200, 0.1},
+	{3600, 0.03},
+	{4200, 0.01},
+}
+
+// RatingTopPercent estimates the user's "Top X%" rating percentile among active AtCoder users.
+func RatingTopPercent(rating int) float64 {
+	r := float64(rating)
+	if r <= ratingTopAnchors[0][0] {
+		return ratingTopAnchors[0][1]
+	}
+	last := ratingTopAnchors[len(ratingTopAnchors)-1]
+	if r >= last[0] {
+		return last[1]
+	}
+	for i := 1; i < len(ratingTopAnchors); i++ {
+		r0, p0 := ratingTopAnchors[i-1][0], ratingTopAnchors[i-1][1]
+		r1, p1 := ratingTopAnchors[i][0], ratingTopAnchors[i][1]
+		if r <= r1 {
+			t := (r - r0) / (r1 - r0)
+			// Log-linear interpolation produces a smooth exponential tail.
+			return math.Exp(math.Log(p0)*(1-t) + math.Log(p1)*t)
+		}
+	}
+	return last[1]
+}

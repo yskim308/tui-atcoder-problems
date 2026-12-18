@@ -297,6 +297,48 @@ func (s *Store) SyncRatingHistory(ctx context.Context, client *api.Client, user 
 	return history, nil
 }
 
+func (s *Store) acRankPath(user string) string {
+	return filepath.Join(s.Dir, fmt.Sprintf("ac_rank_%s.json", sanitizeUser(user)))
+}
+
+// LoadACRank loads cached AC rank info for a user.
+func (s *Store) LoadACRank(user string) (*api.RankInfo, bool, error) {
+	if strings.TrimSpace(user) == "" {
+		return nil, false, nil
+	}
+	path := s.acRankPath(user)
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, true, nil
+	}
+	if err != nil {
+		return nil, true, err
+	}
+	var rank api.RankInfo
+	if err := readJSON(path, &rank); err != nil {
+		return nil, true, err
+	}
+	return &rank, time.Since(info.ModTime()) > ratingTTL, nil
+}
+
+// SyncACRank fetches and caches a user's AC rank from kenkoooo.
+func (s *Store) SyncACRank(ctx context.Context, client *api.Client, user string) (*api.RankInfo, error) {
+	user = strings.TrimSpace(user)
+	if user == "" {
+		return nil, nil
+	}
+	rank, err := client.FetchACRank(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(rank)
+	if err != nil {
+		return rank, err
+	}
+	_ = atomicWriteFile(s.acRankPath(user), data)
+	return rank, nil
+}
+
 func readJSON(path string, dst any) error {
 	data, err := os.ReadFile(path)
 	if err != nil {

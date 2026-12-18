@@ -70,3 +70,14 @@ func TestSolveProbability(t *testing.T) {
 		t.Fatalf("expected monotonic probabilities, got low=%v high=%v", pLow, pHigh)
 	}
 }
+
+func TestRatingTopPercentMonotonic(t *testing.T) {
+	prev := 101.0
+	for _, r := range []int{0, 200, 400, 800, 1200, 1600, 2000, 2400, 2800, 3200} {
+		pct := RatingTopPercent(r)
+		if pct <= 0 || pct >= prev {
+			t.Fatalf("expected strictly decreasing Top%% at rating %d: prev=%v cur=%v", r, prev, pct)
+		}
+		prev = pct
+	}
+}

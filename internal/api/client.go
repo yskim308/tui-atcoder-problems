@@ -185,3 +185,29 @@ func (c *Client) FetchRatingHistory(ctx context.Context, user string) ([]RatingE
 	}
 	return history, nil
 }
+
+// FetchACRank fetches a user's global unique AC rank from kenkoooo's v3 API.
+func (c *Client) FetchACRank(ctx context.Context, user string) (*RankInfo, error) {
+	endpoint := fmt.Sprintf("%s/atcoder-api/v3/user/ac_rank?user=%s", c.KenkooooBaseURL, url.QueryEscape(user))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", defaultUserAgent)
+
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("fetch ac_rank for %s: %w", user, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("fetch ac_rank for %s: unexpected HTTP %d", user, resp.StatusCode)
+	}
+
+	var info RankInfo
+	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
+		return nil, fmt.Errorf("decode ac_rank for %s: %w", user, err)
+	}
+	return &info, nil
+}
