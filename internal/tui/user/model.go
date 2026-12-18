@@ -36,6 +36,7 @@ type Model struct {
 	recItemIdx    int    // selected item index in active bucket
 	recScroll     [3]int // independent scroll offsets per bucket
 
+	sec0Offset int // line offset of Recommendations
 	sec1Offset int // line offset of Progress Charts
 	sec2Offset int // line offset of Difficulty Pies
 
@@ -68,9 +69,9 @@ func (m *Model) SetData(user string, idx *domain.Index, subs []api.Submission, h
 func (m *Model) SetSize(w, h int) {
 	m.width = w
 	m.height = h
-	// Reserve 3 lines: User profile bar (1) + section pills bar (1) + blank separator (1).
+	// Reserve 2 lines for the section pills bar + blank separator.
 	m.vp.Width = max(20, w)
-	m.vp.Height = max(5, h-3)
+	m.vp.Height = max(5, h-2)
 	m.refreshContent()
 }
 
@@ -150,6 +151,7 @@ func (m *Model) refreshContent() {
 		return
 	}
 
+	hero := renderUserHeroCard(m.handle, m.history, m.acRank, m.stats, m.width)
 	sec0 := renderRecommendationsSection(
 		m.rec,
 		m.recBucketIdx,
@@ -163,10 +165,11 @@ func (m *Model) refreshContent() {
 	sec1 := renderProgressSection(m.stats, time.Now(), m.width)
 	sec2 := renderDifficultyPiesSection(m.stats.DifficultyPies, m.width)
 
-	m.sec1Offset = strings.Count(sec0, "\n") + 2
+	m.sec0Offset = strings.Count(hero, "\n") + 2
+	m.sec1Offset = m.sec0Offset + strings.Count(sec0, "\n") + 2
 	m.sec2Offset = m.sec1Offset + strings.Count(sec1, "\n") + 2
 
-	full := sec0 + "\n\n" + sec1 + "\n\n" + sec2
+	full := hero + "\n\n" + sec0 + "\n\n" + sec1 + "\n\n" + sec2
 	m.vp.SetContent(full)
 }
 
@@ -273,53 +276,12 @@ func (m *Model) Update(msg tea.Msg) (tui.UserView, tea.Cmd) {
 	return m, cmd
 }
 
-// View renders the User profile banner + section pills + scrollable body.
+// View renders the User tab header + scrollable body (Hero Profile -> Recommendations -> Progress -> Pies).
 func (m *Model) View() string {
 	if m.width <= 0 || m.height <= 0 {
 		return ""
 	}
-	return m.renderProfileBar() + "\n" + m.renderHeader() + "\n\n" + m.vp.View()
-}
-
-func (m *Model) renderProfileBar() string {
-	muted := lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E"))
-	if strings.TrimSpace(m.handle) == "" {
-		return muted.Render(" No user selected · press 'u' to set your AtCoder handle")
-	}
-
-	rating, isRated := domain.CurrentRating(m.history)
-	tier := domain.TierUnrated
-	if isRated {
-		tier = domain.TierForDifficulty(rating)
-	}
-	userColor := tierColor(tier)
-	if !isRated {
-		userColor = lipgloss.Color("#E5E9F0")
-	}
-
-	namePart := lipgloss.NewStyle().Bold(true).Foreground(userColor).Render(" @" + m.handle)
-
-	var ratingPart string
-	if isRated {
-		topPct := domain.RatingTopPercent(rating)
-		pctStr := fmt.Sprintf("Top %.1f%%", topPct)
-		if topPct < 0.1 {
-			pctStr = fmt.Sprintf("Top %.2f%%", topPct)
-		}
-		ratingPart = muted.Render("  ·  Rating: ") +
-			lipgloss.NewStyle().Bold(true).Foreground(userColor).Render(fmt.Sprintf("%d (%s)", rating, tier.Info().Name)) +
-			muted.Render("  ·  ") +
-			lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#E5E9F0")).Render(pctStr)
-	} else {
-		ratingPart = muted.Render("  ·  Rating: Unrated")
-	}
-
-	acPart := muted.Render(fmt.Sprintf("  ·  AC: %d", m.stats.TotalUniqueAC))
-	if m.acRank != nil && m.acRank.Rank >= 0 {
-		acPart += muted.Render(fmt.Sprintf(" (Rank #%d)", m.acRank.Rank+1))
-	}
-
-	return namePart + ratingPart + acPart
+	return m.renderHeader() + "\n\n" + m.vp.View()
 }
 
 func (m *Model) renderHeader() string {

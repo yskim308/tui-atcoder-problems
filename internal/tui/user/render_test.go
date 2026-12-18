@@ -51,8 +51,8 @@ func TestUserTabSectionOrderAndResponsiveRender(t *testing.T) {
 		m.SetData("tester", idx, subs, history, &api.RankInfo{Count: 1, Rank: 1234}, true)
 
 		fullView := m.View()
-		if !strings.Contains(fullView, "@tester") || !strings.Contains(fullView, "1000") || !strings.Contains(fullView, "Top ") {
-			t.Fatalf("expected user profile bar with handle, rating, and percentile at %dx%d", size[0], size[1])
+		if !strings.Contains(fullView, "tester") || !strings.Contains(fullView, "1000") || !strings.Contains(fullView, "Top ") {
+			t.Fatalf("expected user hero card with handle, rating, and percentile at %dx%d", size[0], size[1])
 		}
 
 		// Render full content directly via sections to verify exact order.
