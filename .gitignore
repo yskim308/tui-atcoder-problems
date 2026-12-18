@@ -1,0 +1,11 @@
+# Binaries
+/atcoder-tui
+/tui-atcoder-problems
+*.exe
+*.out
+*.test
+
+# OS / Editor
+.DS_Store
+.idea/
+.vscode/
