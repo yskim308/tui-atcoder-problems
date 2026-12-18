@@ -30,9 +30,10 @@ type Model struct {
 	rec   domain.Recommendations
 	stats domain.UserStats
 
-	activeSection int // 0=Recommendations, 1=Progress, 2=Pies
-	recBucketIdx  int // 0=Easy, 1=Moderate, 2=Difficult
-	recItemIdx    int
+	activeSection int    // 0=Recommendations, 1=Progress, 2=Pies
+	recBucketIdx  int    // 0=Easy, 1=Moderate, 2=Difficult
+	recItemIdx    int    // selected item index in active bucket
+	recScroll     [3]int // independent scroll offsets per bucket
 
 	sec1Offset int // line offset of Progress Charts
 	sec2Offset int // line offset of Difficulty Pies
@@ -99,6 +100,7 @@ func (m *Model) clampRecSelection() {
 	bk := m.currentBucket()
 	if len(bk) == 0 {
 		m.recItemIdx = 0
+		m.recScroll[m.recBucketIdx] = 0
 		return
 	}
 	if m.recItemIdx >= len(bk) {
@@ -107,28 +109,28 @@ func (m *Model) clampRecSelection() {
 	if m.recItemIdx < 0 {
 		m.recItemIdx = 0
 	}
+	m.ensureRecVisible()
 }
 
 func (m *Model) ensureRecVisible() {
-	if m.activeSection != 0 {
+	bi := m.recBucketIdx
+	total := len(m.currentBucket())
+	if total <= recVisibleRows {
+		m.recScroll[bi] = 0
 		return
 	}
-	// Calculate the line index of the selected recommendation row inside Section 0.
-	// Header (1) + box top border (1) + bucket title (1) = 3 lines before item 0.
-	line := 3 + m.recItemIdx
-	if m.width < 102 {
-		// Stacked vertically: add heights of preceding bucket boxes.
-		buckets := [][]domain.RecommendedProblem{m.rec.Easy, m.rec.Moderate, m.rec.Difficult}
-		for i := 0; i < m.recBucketIdx; i++ {
-			rows := max(1, len(buckets[i]))
-			line += rows + 3 // border top + title + rows + border bottom
-		}
+	if m.recItemIdx < m.recScroll[bi] {
+		m.recScroll[bi] = m.recItemIdx
 	}
-
-	if line < m.vp.YOffset {
-		m.vp.SetYOffset(max(0, line-2))
-	} else if line >= m.vp.YOffset+m.vp.Height {
-		m.vp.SetYOffset(line - m.vp.Height + 2)
+	if m.recItemIdx >= m.recScroll[bi]+recVisibleRows {
+		m.recScroll[bi] = m.recItemIdx - recVisibleRows + 1
+	}
+	maxOff := max(0, total-recVisibleRows)
+	if m.recScroll[bi] > maxOff {
+		m.recScroll[bi] = maxOff
+	}
+	if m.recScroll[bi] < 0 {
+		m.recScroll[bi] = 0
 	}
 }
 
@@ -150,6 +152,7 @@ func (m *Model) refreshContent() {
 		m.rec,
 		m.recBucketIdx,
 		m.recItemIdx,
+		m.recScroll,
 		m.activeSection == 0,
 		m.excludeExperimental,
 		m.recLimit(),
@@ -194,22 +197,21 @@ func (m *Model) Update(msg tea.Msg) (tui.UserView, tea.Cmd) {
 			m.recLimitIdx = (m.recLimitIdx + 1) % len(recLimits)
 			m.recompute()
 			m.refreshContent()
-			m.ensureRecVisible()
 			return m, nil
 		case "h", "left":
 			if m.activeSection == 0 {
 				m.recBucketIdx = (m.recBucketIdx + 2) % 3
+				m.recItemIdx = m.recScroll[m.recBucketIdx]
 				m.clampRecSelection()
 				m.refreshContent()
-				m.ensureRecVisible()
 				return m, nil
 			}
 		case "l", "right":
 			if m.activeSection == 0 {
 				m.recBucketIdx = (m.recBucketIdx + 1) % 3
+				m.recItemIdx = m.recScroll[m.recBucketIdx]
 				m.clampRecSelection()
 				m.refreshContent()
-				m.ensureRecVisible()
 				return m, nil
 			}
 		case "j", "down":
@@ -217,8 +219,8 @@ func (m *Model) Update(msg tea.Msg) (tui.UserView, tea.Cmd) {
 				bk := m.currentBucket()
 				if m.recItemIdx < len(bk)-1 {
 					m.recItemIdx++
-					m.refreshContent()
 					m.ensureRecVisible()
+					m.refreshContent()
 					return m, nil
 				}
 			}
@@ -227,8 +229,8 @@ func (m *Model) Update(msg tea.Msg) (tui.UserView, tea.Cmd) {
 		case "k", "up":
 			if m.activeSection == 0 && m.recItemIdx > 0 {
 				m.recItemIdx--
-				m.refreshContent()
 				m.ensureRecVisible()
+				m.refreshContent()
 				return m, nil
 			}
 			m.vp.LineUp(2)

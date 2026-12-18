@@ -8,10 +8,13 @@ import (
 	"github.com/young/tui-atcoder-problems/internal/domain"
 )
 
+const recVisibleRows = 10
+
 func renderRecommendationsSection(
 	rec domain.Recommendations,
 	bucketIdx int,
 	itemIdx int,
+	scrollOffsets [3]int,
 	focused bool,
 	excludeExp bool,
 	limit int,
@@ -41,7 +44,7 @@ func renderRecommendationsSection(
 	title := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#61AFEF")).Render("1. Recommendations")
 	meta := lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E")).Render(
 		fmt.Sprintf("  %s · %s · show: ", ratingLabel, expLabel),
-	) + strings.Join(limitPills, " ") + lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E")).Render("  [n: 10/50/100 · x: exp · Enter/o: open]")
+	) + strings.Join(limitPills, " ") + lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E")).Render("  [h/l: bucket · j/k: scroll · n: 10/50/100 · x: exp · Enter/o: open]")
 	b.WriteString(title + meta + "\n")
 
 	buckets := []struct {
@@ -50,9 +53,9 @@ func renderRecommendationsSection(
 		color lipgloss.Color
 		items []domain.RecommendedProblem
 	}{
-		{"Easy", "~80% solve", lipgloss.Color("#4ADE80"), rec.Easy},
-		{"Moderate", "~50% solve", lipgloss.Color("#FBBF24"), rec.Moderate},
-		{"Difficult", "~20% solve", lipgloss.Color("#F87171"), rec.Difficult},
+		{"Easy", "~80%", lipgloss.Color("#4ADE80"), rec.Easy},
+		{"Moderate", "~50%", lipgloss.Color("#FBBF24"), rec.Moderate},
+		{"Difficult", "~20%", lipgloss.Color("#F87171"), rec.Difficult},
 	}
 
 	sideBySide := width >= 102
@@ -72,20 +75,54 @@ func renderRecommendationsSection(
 			borderColor = bk.color
 		}
 
-		var cb strings.Builder
-		header := lipgloss.NewStyle().Bold(true).Foreground(bk.color).Render(bk.name) +
-			lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E")).Render(" ("+bk.desc+")")
-		cb.WriteString(header + "\n")
+		offset := scrollOffsets[bi]
+		total := len(bk.items)
+		if offset > max(0, total-recVisibleRows) {
+			offset = max(0, total-recVisibleRows)
+		}
+		end := min(total, offset+recVisibleRows)
 
-		if len(bk.items) == 0 {
+		// Bucket header with scroll range & indicators.
+		headerLeft := lipgloss.NewStyle().Bold(true).Foreground(bk.color).Render(bk.name) +
+			lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E")).Render(" ("+bk.desc+")")
+
+		var headerRight string
+		if total > 0 {
+			upMark := " "
+			downMark := " "
+			if offset > 0 {
+				upMark = "▲"
+			}
+			if end < total {
+				downMark = "▼"
+			}
+			headerRight = lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E")).Render(
+				fmt.Sprintf("%d-%d/%d %s%s", offset+1, end, total, upMark, downMark),
+			)
+		}
+
+		innerW := colWidth - 4
+		gap := max(1, innerW-lipgloss.Width(headerLeft)-lipgloss.Width(headerRight))
+
+		var cb strings.Builder
+		cb.WriteString(headerLeft + strings.Repeat(" ", gap) + headerRight + "\n")
+
+		if total == 0 {
 			cb.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E")).Render("  No matching unsolved problems"))
+			for pad := 1; pad < recVisibleRows; pad++ {
+				cb.WriteString("\n")
+			}
 		} else {
-			for ii, item := range bk.items {
+			for ii := offset; ii < end; ii++ {
 				selected := isBucketFocused && ii == itemIdx
-				cb.WriteString(renderRecRow(item, selected, colWidth-4))
-				if ii < len(bk.items)-1 {
+				cb.WriteString(renderRecRow(ii+1, bk.items[ii], selected, innerW))
+				if ii < end-1 {
 					cb.WriteString("\n")
 				}
+			}
+			// Keep box height consistent across all 3 columns.
+			for pad := end - offset; pad < recVisibleRows; pad++ {
+				cb.WriteString("\n")
 			}
 		}
 
@@ -107,7 +144,7 @@ func renderRecommendationsSection(
 	return b.String()
 }
 
-func renderRecRow(item domain.RecommendedProblem, selected bool, maxW int) string {
+func renderRecRow(rank int, item domain.RecommendedProblem, selected bool, maxW int) string {
 	p := item.Problem
 	diffStr := "   ?"
 	if p.Difficulty != nil {
@@ -116,13 +153,13 @@ func renderRecRow(item domain.RecommendedProblem, selected bool, maxW int) strin
 	probPct := fmt.Sprintf("%2.0f%%", item.SolveProb*100)
 
 	diffColor := tierColor(p.Tier)
-	prefix := " "
+	prefix := fmt.Sprintf("%3d", rank)
 	if selected {
-		prefix = "▸"
+		prefix = "▸  "
 	}
 
-	// Layout: "▸ 1234 abc340_c Title... 52%"
-	fixedW := 2 + 4 + 1 + 1 + 3 + 1 // prefix + diff + spaces + pct
+	// Layout: "  1 1234 abc340_c Title... 52%"
+	fixedW := 3 + 1 + 4 + 1 + 1 + 3
 	titleW := max(8, maxW-fixedW)
 	label := p.Title
 	if label == "" {
@@ -130,9 +167,6 @@ func renderRecRow(item domain.RecommendedProblem, selected bool, maxW int) strin
 	}
 	fullLabel := fmt.Sprintf("%s %s", p.ContestID, label)
 	fullLabel = truncateStr(fullLabel, titleW)
-
-	diffStyled := lipgloss.NewStyle().Foreground(diffColor).Bold(true).Render(diffStr)
-	pctStyled := lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E")).Render(probPct)
 
 	if selected {
 		rowText := fmt.Sprintf("%s %s %-*s %s", prefix, diffStr, titleW, fullLabel, probPct)
@@ -144,6 +178,9 @@ func renderRecRow(item domain.RecommendedProblem, selected bool, maxW int) strin
 			Render(rowText)
 	}
 
+	rankStyled := lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E")).Render(prefix)
+	diffStyled := lipgloss.NewStyle().Foreground(diffColor).Bold(true).Render(diffStr)
 	labelStyled := lipgloss.NewStyle().Foreground(lipgloss.Color("#E5E9F0")).Render(fmt.Sprintf("%-*s", titleW, fullLabel))
-	return fmt.Sprintf("%s %s %s %s", prefix, diffStyled, labelStyled, pctStyled)
+	pctStyled := lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E")).Render(probPct)
+	return fmt.Sprintf("%s %s %s %s", rankStyled, diffStyled, labelStyled, pctStyled)
 }

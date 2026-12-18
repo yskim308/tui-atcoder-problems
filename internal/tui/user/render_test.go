@@ -96,10 +96,24 @@ func TestRecommendationLimitCycling(t *testing.T) {
 	m.SetData("tester", idx, nil, history, true)
 
 	wantCounts := []int{10, 50, 100, 10}
+	baseOffset := m.sec1Offset
 	for step, want := range wantCounts {
 		if len(m.rec.Moderate) != want {
 			t.Fatalf("step %d: got %d moderate recs, want %d", step, len(m.rec.Moderate), want)
 		}
+		if m.sec1Offset != baseOffset {
+			t.Fatalf("step %d: expected fixed recommendation box height (sec1Offset=%d), got %d", step, baseOffset, m.sec1Offset)
+		}
 		_, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+	}
+
+	// Switch to 50 and scroll down past recVisibleRows to verify internal bucket scrolling.
+	_, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+	m.recBucketIdx = 1 // Moderate
+	for i := 0; i < 15; i++ {
+		_, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	}
+	if m.recItemIdx != 15 || m.recScroll[1] != 6 {
+		t.Fatalf("expected recItemIdx=15 and recScroll[1]=6, got item=%d scroll=%d", m.recItemIdx, m.recScroll[1])
 	}
 }
