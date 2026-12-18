@@ -193,8 +193,8 @@ func (m *AppModel) rebuildDerivedData() {
 }
 
 func (m *AppModel) resizeChildren() {
-	// Top bar (2 lines) + bottom status bar (1 line)
-	bodyH := max(5, m.height-3)
+	// Top bar (1 line) + bottom status bar (1 line)
+	bodyH := max(5, m.height-2)
 	m.tableView.SetSize(m.width, bodyH)
 	if m.userView != nil {
 		m.userView.SetSize(m.width, bodyH)
@@ -408,7 +408,7 @@ func (m AppModel) View() string {
 
 	var b strings.Builder
 	b.WriteString(m.renderTopBar())
-	b.WriteString("\n\n")
+	b.WriteString("\n")
 
 	if m.userModalOpen {
 		b.WriteString(m.renderUserModal())
@@ -457,7 +457,11 @@ func (m AppModel) renderTopBar() string {
 	}
 
 	left := lipgloss.JoinHorizontal(lipgloss.Center, t1, " ", t2)
-	right := userBadge + "  " + lipgloss.NewStyle().Foreground(ColorMuted).Render("[Tab: switch · u: user · ?: help · q: quit]")
+	right := userBadge
+	hint := lipgloss.NewStyle().Foreground(ColorMuted).Render("  [Tab: switch · u: user · ?: help · q: quit]")
+	if lipgloss.Width(left)+lipgloss.Width(right)+lipgloss.Width(hint)+3 <= m.width {
+		right += hint
+	}
 
 	gap := max(1, m.width-lipgloss.Width(left)-lipgloss.Width(right)-2)
 	return StyleHeaderBar.Width(m.width).Render(left + strings.Repeat(" ", gap) + right)
@@ -478,7 +482,14 @@ func (m AppModel) renderStatusBar() string {
 	if len(parts) == 0 {
 		parts = append(parts, "Ready · r: sync submissions · R: refresh resources")
 	}
-	return StyleStatusBar.Width(m.width).Render(strings.Join(parts, "  |  "))
+	line := strings.Join(parts, "  |  ")
+	if maxW := m.width - 2; maxW > 0 {
+		runes := []rune(line)
+		if len(runes) > maxW {
+			line = string(runes[:maxW-1]) + "…"
+		}
+	}
+	return StyleStatusBar.Width(m.width).Render(line)
 }
 
 func (m AppModel) renderUserModal() string {
