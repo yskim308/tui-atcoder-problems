@@ -516,6 +516,7 @@ func (m AppModel) renderHelpModal() string {
 		"  1 / 2 / 3         Jump to Recommendations / Progress Charts / Difficulty Pies",
 		"  j / k / PgDn/PgUp Scroll or move through recommendations",
 		"  Enter / o         Open selected recommended problem",
+		"  n                 Cycle recommendation count (10 / 50 / 100)",
 		"  x                 Toggle experimental problems in recommendations",
 		"",
 		lipgloss.NewStyle().Foreground(ColorMuted).Render("Press Esc or ? to close"),

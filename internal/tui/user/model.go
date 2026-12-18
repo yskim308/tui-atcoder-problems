@@ -13,6 +13,8 @@ import (
 	"github.com/young/tui-atcoder-problems/internal/tui"
 )
 
+var recLimits = []int{10, 50, 100}
+
 // Model implements the User tab with:
 // 1. Recommendations
 // 2. Progress Charts (Heatmap + Cumulative AC)
@@ -23,6 +25,7 @@ type Model struct {
 	subs                []api.Submission
 	history             []api.RatingEntry
 	excludeExperimental bool
+	recLimitIdx         int // index into recLimits (10, 50, 100)
 
 	rec   domain.Recommendations
 	stats domain.UserStats
@@ -68,8 +71,15 @@ func (m *Model) SetSize(w, h int) {
 	m.refreshContent()
 }
 
+func (m *Model) recLimit() int {
+	if m.recLimitIdx < 0 || m.recLimitIdx >= len(recLimits) {
+		return recLimits[0]
+	}
+	return recLimits[m.recLimitIdx]
+}
+
 func (m *Model) recompute() {
-	m.rec = domain.BuildRecommendations(m.index, m.history, m.excludeExperimental, 8)
+	m.rec = domain.BuildRecommendations(m.index, m.history, m.excludeExperimental, m.recLimit())
 	m.stats = domain.ComputeStats(m.index, m.subs, time.Now())
 	m.clampRecSelection()
 }
@@ -99,6 +109,29 @@ func (m *Model) clampRecSelection() {
 	}
 }
 
+func (m *Model) ensureRecVisible() {
+	if m.activeSection != 0 {
+		return
+	}
+	// Calculate the line index of the selected recommendation row inside Section 0.
+	// Header (1) + box top border (1) + bucket title (1) = 3 lines before item 0.
+	line := 3 + m.recItemIdx
+	if m.width < 102 {
+		// Stacked vertically: add heights of preceding bucket boxes.
+		buckets := [][]domain.RecommendedProblem{m.rec.Easy, m.rec.Moderate, m.rec.Difficult}
+		for i := 0; i < m.recBucketIdx; i++ {
+			rows := max(1, len(buckets[i]))
+			line += rows + 3 // border top + title + rows + border bottom
+		}
+	}
+
+	if line < m.vp.YOffset {
+		m.vp.SetYOffset(max(0, line-2))
+	} else if line >= m.vp.YOffset+m.vp.Height {
+		m.vp.SetYOffset(line - m.vp.Height + 2)
+	}
+}
+
 func (m *Model) refreshContent() {
 	if m.width <= 0 {
 		return
@@ -119,6 +152,7 @@ func (m *Model) refreshContent() {
 		m.recItemIdx,
 		m.activeSection == 0,
 		m.excludeExperimental,
+		m.recLimit(),
 		m.width,
 	)
 	sec1 := renderProgressSection(m.stats, time.Now(), m.width)
@@ -156,11 +190,18 @@ func (m *Model) Update(msg tea.Msg) (tui.UserView, tea.Cmd) {
 			m.recompute()
 			m.refreshContent()
 			return m, nil
+		case "n":
+			m.recLimitIdx = (m.recLimitIdx + 1) % len(recLimits)
+			m.recompute()
+			m.refreshContent()
+			m.ensureRecVisible()
+			return m, nil
 		case "h", "left":
 			if m.activeSection == 0 {
 				m.recBucketIdx = (m.recBucketIdx + 2) % 3
 				m.clampRecSelection()
 				m.refreshContent()
+				m.ensureRecVisible()
 				return m, nil
 			}
 		case "l", "right":
@@ -168,6 +209,7 @@ func (m *Model) Update(msg tea.Msg) (tui.UserView, tea.Cmd) {
 				m.recBucketIdx = (m.recBucketIdx + 1) % 3
 				m.clampRecSelection()
 				m.refreshContent()
+				m.ensureRecVisible()
 				return m, nil
 			}
 		case "j", "down":
@@ -176,15 +218,17 @@ func (m *Model) Update(msg tea.Msg) (tui.UserView, tea.Cmd) {
 				if m.recItemIdx < len(bk)-1 {
 					m.recItemIdx++
 					m.refreshContent()
+					m.ensureRecVisible()
 					return m, nil
 				}
 			}
 			m.vp.LineDown(2)
 			return m, nil
 		case "k", "up":
-			if m.activeSection == 0 && m.vp.YOffset == 0 && m.recItemIdx > 0 {
+			if m.activeSection == 0 && m.recItemIdx > 0 {
 				m.recItemIdx--
 				m.refreshContent()
+				m.ensureRecVisible()
 				return m, nil
 			}
 			m.vp.LineUp(2)

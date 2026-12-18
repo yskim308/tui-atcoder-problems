@@ -1,10 +1,12 @@
 package user
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/young/tui-atcoder-problems/internal/api"
 	"github.com/young/tui-atcoder-problems/internal/domain"
 )
@@ -66,5 +68,38 @@ func TestUserTabSectionOrderAndResponsiveRender(t *testing.T) {
 		if !strings.Contains(piesView, "3. Difficulty Pies") {
 			t.Fatalf("expected Difficulty Pies header at sec2Offset (%dx%d)", size[0], size[1])
 		}
+	}
+}
+
+func TestRecommendationLimitCycling(t *testing.T) {
+	dMod := 1000.0
+	res := &api.Resources{
+		Contests:      []api.Contest{{ID: "abc400", StartEpochSecond: 1700000000}},
+		ProblemModels: make(map[string]api.ProblemModel, 120),
+	}
+	for i := 0; i < 120; i++ {
+		id := fmt.Sprintf("abc400_p%03d", i)
+		res.Problems = append(res.Problems, api.MergedProblem{
+			ID:           id,
+			ContestID:    "abc400",
+			ProblemIndex: "C",
+			Title:        id,
+		})
+		res.ProblemModels[id] = api.ProblemModel{Difficulty: &dMod}
+	}
+
+	idx := domain.BuildIndex(res, nil)
+	history := []api.RatingEntry{{IsRated: true, NewRating: 1000}}
+
+	m := New()
+	m.SetSize(140, 40)
+	m.SetData("tester", idx, nil, history, true)
+
+	wantCounts := []int{10, 50, 100, 10}
+	for step, want := range wantCounts {
+		if len(m.rec.Moderate) != want {
+			t.Fatalf("step %d: got %d moderate recs, want %d", step, len(m.rec.Moderate), want)
+		}
+		_, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
 	}
 }

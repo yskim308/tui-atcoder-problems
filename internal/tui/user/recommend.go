@@ -14,6 +14,7 @@ func renderRecommendationsSection(
 	itemIdx int,
 	focused bool,
 	excludeExp bool,
+	limit int,
 	width int,
 ) string {
 	var b strings.Builder
@@ -27,10 +28,20 @@ func renderRecommendationsSection(
 		expLabel = "exp: shown"
 	}
 
+	var limitPills []string
+	for _, n := range recLimits {
+		lbl := fmt.Sprintf("%d", n)
+		if n == limit {
+			limitPills = append(limitPills, lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#0F172A")).Background(lipgloss.Color("#61AFEF")).Padding(0, 1).Render(lbl))
+		} else {
+			limitPills = append(limitPills, lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E")).Render(lbl))
+		}
+	}
+
 	title := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#61AFEF")).Render("1. Recommendations")
 	meta := lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E")).Render(
-		fmt.Sprintf("  %s · %s · [h/l: bucket · j/k: select · Enter/o: open · x: toggle exp]", ratingLabel, expLabel),
-	)
+		fmt.Sprintf("  %s · %s · show: ", ratingLabel, expLabel),
+	) + strings.Join(limitPills, " ") + lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E")).Render("  [n: 10/50/100 · x: exp · Enter/o: open]")
 	b.WriteString(title + meta + "\n")
 
 	buckets := []struct {
