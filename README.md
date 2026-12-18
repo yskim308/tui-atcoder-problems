@@ -2,7 +2,7 @@
 
 A fast, keyboard-driven Terminal UI for [AtCoder Problems](https://kenkoooo.com/atcoder/), built in Go with [Bubble Tea](https://github.com/charmbracelet/bubbletea) and [Lip Gloss](https://github.com/charmbracelet/lipgloss).
 
-![Demo](assets/demo.gif)
+![Demo](assets/tui-demo.gif)
 
 ## Credits
 

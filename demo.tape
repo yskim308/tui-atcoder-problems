@@ -1,4 +1,4 @@
-Output assets/demo.gif
+Output assets/tui-demo.gif
 
 Set Shell "zsh"
 Set FontSize 14
