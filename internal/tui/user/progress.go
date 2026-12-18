@@ -29,6 +29,37 @@ func renderProgressSection(stats domain.UserStats, now time.Time, width int) str
 	)
 	b.WriteString(title + summary + "\n")
 
+	if width >= 96 {
+		// Side-by-side: Daily AC Heatmap (left) + Cumulative AC Progress (right).
+		// Give heatmap ~58% width (capped at 52 weeks = 114 cols) so cumulative chart gets generous space.
+		leftBoxW := min(114, (width-3)*58/100)
+		rightBoxW := width - leftBoxW - 3
+		if rightBoxW < 34 {
+			rightBoxW = 34
+			leftBoxW = max(38, width-rightBoxW-3)
+		}
+
+		heatmap := renderHeatmap(stats.DailyAC, now, leftBoxW-4)
+		climbing := renderCumulativeChart(stats.CumulativeSeries, rightBoxW-4)
+
+		leftBox := lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(lipgloss.Color("#3E4451")).
+			Width(leftBoxW - 2).
+			Padding(0, 1).
+			Render(heatmap)
+
+		rightBox := lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(lipgloss.Color("#3E4451")).
+			Width(rightBoxW - 2).
+			Padding(0, 1).
+			Render(climbing)
+
+		b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, leftBox, " ", rightBox))
+		return b.String()
+	}
+
 	innerW := max(40, width-4)
 	heatmap := renderHeatmap(stats.DailyAC, now, innerW)
 	climbing := renderCumulativeChart(stats.CumulativeSeries, innerW)
@@ -136,6 +167,7 @@ func renderCumulativeChart(series []domain.CumulativePoint, maxW int) string {
 
 	if len(series) == 0 {
 		b.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E")).Render("  No AC submissions yet."))
+		b.WriteString(strings.Repeat("\n", 8))
 		return b.String()
 	}
 
