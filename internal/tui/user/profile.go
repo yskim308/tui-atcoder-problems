@@ -16,6 +16,7 @@ func renderUserHeroCard(
 	handle string,
 	history []api.RatingEntry,
 	acRank *api.RankInfo,
+	profile *api.UserProfile,
 	stats domain.UserStats,
 	width int,
 ) string {
@@ -54,13 +55,22 @@ func renderUserHeroCard(
 	// Line 1: Large-feeling bold handle + tier pill
 	line1 := lipgloss.NewStyle().Bold(true).Foreground(color).Render(handle) + "  " + tierBadge
 
-	// Line 2: Rating & Percentile
+	// Line 2: Rating & Percentile (exact scraped AtCoder percentile if available, else estimate)
 	var line2 string
 	if isRated {
-		topPct := domain.RatingTopPercent(rating)
-		pctStr := fmt.Sprintf("Top %.1f%%", topPct)
-		if topPct < 0.1 {
-			pctStr = fmt.Sprintf("Top %.2f%%", topPct)
+		var pctStr string
+		if profile != nil && profile.TopPercentRaw != "" {
+			pctStr = profile.TopPercentRaw
+			if profile.RankText != "" {
+				pctStr += " (" + profile.RankText + ")"
+			}
+		} else {
+			topPct := domain.RatingTopPercent(rating)
+			if topPct < 0.1 {
+				pctStr = fmt.Sprintf("~Top %.2f%%", topPct)
+			} else {
+				pctStr = fmt.Sprintf("~Top %.1f%%", topPct)
+			}
 		}
 		line2 = muted.Render("Rating ") +
 			lipgloss.NewStyle().Bold(true).Foreground(color).Render(fmt.Sprintf("%d", rating)) +

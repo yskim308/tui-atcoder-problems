@@ -79,6 +79,13 @@ type RankInfo struct {
 	Rank  int `json:"rank"` // 0-indexed rank
 }
 
+// UserProfile holds official rank & percentile scraped from https://atcoder.jp/users/<user>?lang=en.
+type UserProfile struct {
+	RankText      string   `json:"rank_text,omitempty"`       // e.g. "24498th"
+	TopPercent    *float64 `json:"top_percent,omitempty"`     // e.g. 19.59
+	TopPercentRaw string   `json:"top_percent_raw,omitempty"` // e.g. "Top 19.59%"
+}
+
 // Resources bundles all static datasets loaded from kenkoooo.
 type Resources struct {
 	Contests        []Contest

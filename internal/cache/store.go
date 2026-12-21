@@ -339,6 +339,48 @@ func (s *Store) SyncACRank(ctx context.Context, client *api.Client, user string)
 	return rank, nil
 }
 
+func (s *Store) profilePath(user string) string {
+	return filepath.Join(s.Dir, fmt.Sprintf("profile_%s.json", sanitizeUser(user)))
+}
+
+// LoadUserProfile loads cached AtCoder profile rank/percentile for a user.
+func (s *Store) LoadUserProfile(user string) (*api.UserProfile, bool, error) {
+	if strings.TrimSpace(user) == "" {
+		return nil, false, nil
+	}
+	path := s.profilePath(user)
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, true, nil
+	}
+	if err != nil {
+		return nil, true, err
+	}
+	var prof api.UserProfile
+	if err := readJSON(path, &prof); err != nil {
+		return nil, true, err
+	}
+	return &prof, time.Since(info.ModTime()) > ratingTTL, nil
+}
+
+// SyncUserProfile scrapes and caches a user's official AtCoder rank and percentile.
+func (s *Store) SyncUserProfile(ctx context.Context, client *api.Client, user string) (*api.UserProfile, error) {
+	user = strings.TrimSpace(user)
+	if user == "" {
+		return nil, nil
+	}
+	prof, err := client.FetchUserProfile(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(prof)
+	if err != nil {
+		return prof, err
+	}
+	_ = atomicWriteFile(s.profilePath(user), data)
+	return prof, nil
+}
+
 func readJSON(path string, dst any) error {
 	data, err := os.ReadFile(path)
 	if err != nil {

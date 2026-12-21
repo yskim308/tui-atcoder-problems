@@ -48,11 +48,16 @@ func TestUserTabSectionOrderAndResponsiveRender(t *testing.T) {
 	for _, size := range [][2]int{{140, 45}, {80, 24}} {
 		m := New()
 		m.SetSize(size[0], size[1])
-		m.SetData("tester", idx, subs, history, &api.RankInfo{Count: 1, Rank: 1234}, true)
+		topPct := 19.59
+		m.SetData("tester", idx, subs, history, &api.RankInfo{Count: 1, Rank: 1234}, &api.UserProfile{
+			RankText:      "24498th",
+			TopPercent:    &topPct,
+			TopPercentRaw: "Top 19.59%",
+		}, true)
 
 		fullView := m.View()
-		if !strings.Contains(fullView, "tester") || !strings.Contains(fullView, "1000") || !strings.Contains(fullView, "Top ") {
-			t.Fatalf("expected user hero card with handle, rating, and percentile at %dx%d", size[0], size[1])
+		if !strings.Contains(fullView, "tester") || !strings.Contains(fullView, "1000") || !strings.Contains(fullView, "Top 19.59%") {
+			t.Fatalf("expected user hero card with handle, rating, and scraped percentile at %dx%d", size[0], size[1])
 		}
 
 		// Render full content directly via sections to verify exact order.
@@ -98,7 +103,7 @@ func TestRecommendationLimitCycling(t *testing.T) {
 
 	m := New()
 	m.SetSize(140, 40)
-	m.SetData("tester", idx, nil, history, nil, true)
+	m.SetData("tester", idx, nil, history, nil, nil, true)
 
 	wantCounts := []int{10, 50, 100, 10}
 	baseOffset := m.sec1Offset

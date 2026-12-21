@@ -7,6 +7,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -210,4 +213,57 @@ func (c *Client) FetchACRank(ctx context.Context, user string) (*RankInfo, error
 		return nil, fmt.Errorf("decode ac_rank for %s: %w", user, err)
 	}
 	return &info, nil
+}
+
+var (
+	reProfileRankRow = regexp.MustCompile(`(?is)<th[^>]*>\s*Rank\s*</th>\s*<td[^>]*>(.*?)</td>`)
+	reRankOrdinal    = regexp.MustCompile(`\b(\d+(?:st|nd|rd|th))\b`)
+	reTopPercent     = regexp.MustCompile(`Top\s+([0-9]+(?:\.[0-9]+)?)%`)
+)
+
+// ParseUserProfileHTML extracts the official rank ordinal and "Top X.XX%" percentile
+// from an AtCoder user profile page (https://atcoder.jp/users/<user>?lang=en).
+func ParseUserProfileHTML(html string) *UserProfile {
+	m := reProfileRankRow.FindStringSubmatch(html)
+	if len(m) < 2 {
+		return &UserProfile{}
+	}
+	cell := m[1]
+	prof := &UserProfile{}
+	if om := reRankOrdinal.FindStringSubmatch(cell); len(om) >= 2 {
+		prof.RankText = strings.TrimSpace(om[1])
+	}
+	if pm := reTopPercent.FindStringSubmatch(cell); len(pm) >= 2 {
+		if val, err := strconv.ParseFloat(pm[1], 64); err == nil {
+			prof.TopPercent = &val
+		}
+		prof.TopPercentRaw = "Top " + pm[1] + "%"
+	}
+	return prof
+}
+
+// FetchUserProfile fetches and parses the user's official rank and percentile from atcoder.jp.
+func (c *Client) FetchUserProfile(ctx context.Context, user string) (*UserProfile, error) {
+	endpoint := fmt.Sprintf("%s/users/%s?lang=en", c.AtCoderBaseURL, url.PathEscape(user))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", defaultUserAgent)
+
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("fetch user profile for %s: %w", user, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("fetch user profile for %s: unexpected HTTP %d", user, resp.StatusCode)
+	}
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return nil, fmt.Errorf("read user profile for %s: %w", user, err)
+	}
+	return ParseUserProfileHTML(string(body)), nil
 }

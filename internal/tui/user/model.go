@@ -25,6 +25,7 @@ type Model struct {
 	subs                []api.Submission
 	history             []api.RatingEntry
 	acRank              *api.RankInfo
+	profile             *api.UserProfile
 	excludeExperimental bool
 	recLimitIdx         int // index into recLimits (10, 50, 100)
 
@@ -54,12 +55,13 @@ func New() *Model {
 }
 
 // SetData updates all backing data and recomputes recommendations and statistics.
-func (m *Model) SetData(user string, idx *domain.Index, subs []api.Submission, history []api.RatingEntry, acRank *api.RankInfo, excludeExperimental bool) {
+func (m *Model) SetData(user string, idx *domain.Index, subs []api.Submission, history []api.RatingEntry, acRank *api.RankInfo, profile *api.UserProfile, excludeExperimental bool) {
 	m.handle = user
 	m.index = idx
 	m.subs = subs
 	m.history = history
 	m.acRank = acRank
+	m.profile = profile
 	m.excludeExperimental = excludeExperimental
 	m.recompute()
 	m.refreshContent()
@@ -151,7 +153,7 @@ func (m *Model) refreshContent() {
 		return
 	}
 
-	hero := renderUserHeroCard(m.handle, m.history, m.acRank, m.stats, m.width)
+	hero := renderUserHeroCard(m.handle, m.history, m.acRank, m.profile, m.stats, m.width)
 	sec0 := renderRecommendationsSection(
 		m.rec,
 		m.recBucketIdx,

@@ -48,9 +48,15 @@ type acRankLoadedMsg struct {
 	err  error
 }
 
+type userProfileLoadedMsg struct {
+	user    string
+	profile *api.UserProfile
+	err     error
+}
+
 // UserView is the interface satisfied by the User tab sub-model.
 type UserView interface {
-	SetData(user string, idx *domain.Index, subs []api.Submission, history []api.RatingEntry, acRank *api.RankInfo, excludeExperimental bool)
+	SetData(user string, idx *domain.Index, subs []api.Submission, history []api.RatingEntry, acRank *api.RankInfo, profile *api.UserProfile, excludeExperimental bool)
 	SetSize(w, h int)
 	Update(msg tea.Msg) (UserView, tea.Cmd)
 	View() string
@@ -70,6 +76,7 @@ type AppModel struct {
 	submissions []api.Submission
 	history     []api.RatingEntry
 	acRank      *api.RankInfo
+	profile     *api.UserProfile
 	index       *domain.Index
 
 	syncingResources   bool
@@ -133,6 +140,9 @@ func NewApp(client *api.Client, store *cache.Store, cfg config.Config, userView 
 		if rank, _, err := store.LoadACRank(cfg.User); err == nil {
 			app.acRank = rank
 		}
+		if prof, _, err := store.LoadUserProfile(cfg.User); err == nil {
+			app.profile = prof
+		}
 		app.syncingSubmissions = true
 		app.syncingRating = true
 	}
@@ -153,6 +163,7 @@ func (m AppModel) Init() tea.Cmd {
 		cmds = append(cmds, m.syncSubmissionsCmd(m.cfg.User))
 		cmds = append(cmds, m.syncRatingCmd(m.cfg.User))
 		cmds = append(cmds, m.syncACRankCmd(m.cfg.User))
+		cmds = append(cmds, m.syncUserProfileCmd(m.cfg.User))
 	}
 
 	return tea.Batch(cmds...)
@@ -208,6 +219,22 @@ func (m AppModel) syncACRankCmd(user string) tea.Cmd {
 	}
 }
 
+func (m AppModel) syncUserProfileCmd(user string) tea.Cmd {
+	return func() tea.Msg {
+		cached, stale, _ := m.store.LoadUserProfile(user)
+		if !stale && cached != nil {
+			return userProfileLoadedMsg{user: user, profile: cached}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		prof, err := m.store.SyncUserProfile(ctx, m.client, user)
+		if err != nil && cached != nil {
+			return userProfileLoadedMsg{user: user, profile: cached}
+		}
+		return userProfileLoadedMsg{user: user, profile: prof, err: err}
+	}
+}
+
 func (m *AppModel) rebuildDerivedData() {
 	if m.resources == nil {
 		return
@@ -215,7 +242,7 @@ func (m *AppModel) rebuildDerivedData() {
 	m.index = domain.BuildIndex(m.resources, m.submissions)
 	m.tableView.SetIndex(m.index)
 	if m.userView != nil {
-		m.userView.SetData(m.cfg.User, m.index, m.submissions, m.history, m.acRank, m.cfg.ExcludeExperimental)
+		m.userView.SetData(m.cfg.User, m.index, m.submissions, m.history, m.acRank, m.profile, m.cfg.ExcludeExperimental)
 	}
 }
 
@@ -307,6 +334,16 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case userProfileLoadedMsg:
+		if !strings.EqualFold(msg.user, m.cfg.User) {
+			return m, nil
+		}
+		if msg.err == nil && msg.profile != nil {
+			m.profile = msg.profile
+			m.rebuildDerivedData()
+		}
+		return m, nil
+
 	case ActionToastMsg:
 		m.toast = msg.Text
 		m.toastIsErr = msg.IsErr
@@ -341,6 +378,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.submissions = nil
 					m.history = nil
 					m.acRank = nil
+					m.profile = nil
 					if newUser != "" {
 						if cached, err := m.store.LoadSubmissions(newUser); err == nil {
 							m.submissions = cached
@@ -350,6 +388,9 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						}
 						if rank, _, err := m.store.LoadACRank(newUser); err == nil {
 							m.acRank = rank
+						}
+						if prof, _, err := m.store.LoadUserProfile(newUser); err == nil {
+							m.profile = prof
 						}
 					}
 					m.rebuildDerivedData()
@@ -362,6 +403,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							m.syncSubmissionsCmd(newUser),
 							m.syncRatingCmd(newUser),
 							m.syncACRankCmd(newUser),
+							m.syncUserProfileCmd(newUser),
 						)
 					}
 				}
