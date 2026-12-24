@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -28,6 +29,10 @@ type Model struct {
 	profile             *api.UserProfile
 	excludeExperimental bool
 	recLimitIdx         int // index into recLimits (10, 50, 100)
+	recPresetIdx        int // index into domain.AllRecContestPresets()
+	filtering           bool
+	filterInput         textinput.Model
+	filterQuery         string
 
 	rec   domain.Recommendations
 	stats domain.UserStats
@@ -48,10 +53,20 @@ type Model struct {
 
 // New creates a new User tab model.
 func New() *Model {
+	ti := textinput.New()
+	ti.Placeholder = "e.g. abc,arc -adt"
+	ti.CharLimit = 64
+	ti.Width = 24
 	return &Model{
 		excludeExperimental: true,
+		filterInput:         ti,
 		vp:                  viewport.New(80, 20),
 	}
+}
+
+// IsCapturingInput reports whether the recommendation filter input is focused.
+func (m *Model) IsCapturingInput() bool {
+	return m.filtering
 }
 
 // SetData updates all backing data and recomputes recommendations and statistics.
@@ -84,8 +99,21 @@ func (m *Model) recLimit() int {
 	return recLimits[m.recLimitIdx]
 }
 
+func (m *Model) recFilter() domain.RecFilter {
+	presets := domain.AllRecContestPresets()
+	preset := domain.RecPresetNoADT
+	if m.recPresetIdx >= 0 && m.recPresetIdx < len(presets) {
+		preset = presets[m.recPresetIdx]
+	}
+	return domain.RecFilter{
+		ExcludeExperimental: m.excludeExperimental,
+		Preset:              preset,
+		Query:               m.filterQuery,
+	}
+}
+
 func (m *Model) recompute() {
-	m.rec = domain.BuildRecommendations(m.index, m.history, m.excludeExperimental, m.recLimit())
+	m.rec = domain.BuildRecommendations(m.index, m.history, m.recFilter(), m.recLimit())
 	m.stats = domain.ComputeStats(m.index, m.subs, time.Now())
 	m.clampRecSelection()
 }
@@ -160,7 +188,9 @@ func (m *Model) refreshContent() {
 		m.recItemIdx,
 		m.recScroll,
 		m.activeSection == 0,
-		m.excludeExperimental,
+		m.recFilter(),
+		m.filtering,
+		m.filterInput.View(),
 		m.recLimit(),
 		m.width,
 	)
@@ -179,6 +209,39 @@ func (m *Model) refreshContent() {
 func (m *Model) Update(msg tea.Msg) (tui.UserView, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
+		if m.filtering {
+			switch msg.String() {
+			case "esc":
+				m.filtering = false
+				m.filterInput.Blur()
+				m.filterQuery = ""
+				m.filterInput.SetValue("")
+				m.recScroll = [3]int{}
+				m.recItemIdx = 0
+				m.recompute()
+				m.refreshContent()
+				return m, nil
+			case "enter":
+				m.filtering = false
+				m.filterInput.Blur()
+				m.filterQuery = m.filterInput.Value()
+				m.recScroll = [3]int{}
+				m.recItemIdx = 0
+				m.recompute()
+				m.refreshContent()
+				return m, nil
+			default:
+				var cmd tea.Cmd
+				m.filterInput, cmd = m.filterInput.Update(msg)
+				m.filterQuery = m.filterInput.Value()
+				m.recScroll = [3]int{}
+				m.recItemIdx = 0
+				m.recompute()
+				m.refreshContent()
+				return m, cmd
+			}
+		}
+
 		switch msg.String() {
 		case "1":
 			m.activeSection = 0
@@ -200,6 +263,30 @@ func (m *Model) Update(msg tea.Msg) (tui.UserView, tea.Cmd) {
 			m.recompute()
 			m.refreshContent()
 			return m, nil
+		case "c":
+			presets := domain.AllRecContestPresets()
+			m.recPresetIdx = (m.recPresetIdx + 1) % len(presets)
+			m.recScroll = [3]int{}
+			m.recItemIdx = 0
+			m.recompute()
+			m.refreshContent()
+			return m, nil
+		case "/":
+			m.activeSection = 0
+			m.filtering = true
+			m.filterInput.Focus()
+			m.refreshContent()
+			return m, textinput.Blink
+		case "esc":
+			if m.filterQuery != "" {
+				m.filterQuery = ""
+				m.filterInput.SetValue("")
+				m.recScroll = [3]int{}
+				m.recItemIdx = 0
+				m.recompute()
+				m.refreshContent()
+				return m, nil
+			}
 		case "n":
 			m.recLimitIdx = (m.recLimitIdx + 1) % len(recLimits)
 			m.recompute()

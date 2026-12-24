@@ -58,7 +58,12 @@ var (
 
 // ClassifyContest assigns a contest to ABC, ARC, AGC, AHC, or Others.
 func ClassifyContest(c api.Contest) Category {
-	id := strings.ToLower(c.ID)
+	return ClassifyContestID(c.ID)
+}
+
+// ClassifyContestID assigns a contest ID to ABC, ARC, AGC, AHC, or Others.
+func ClassifyContestID(contestID string) Category {
+	id := strings.ToLower(contestID)
 	switch {
 	case reABC.MatchString(id):
 		return CategoryABC
@@ -71,6 +76,60 @@ func ClassifyContest(c api.Contest) Category {
 	default:
 		return CategoryOthers
 	}
+}
+
+// IsADTContest reports whether a contest ID is an AtCoder Daily Training (repeat) contest.
+func IsADTContest(contestID string) bool {
+	return strings.HasPrefix(strings.ToLower(contestID), "adt_")
+}
+
+// MatchesFilterQuery evaluates a space-separated filter expression against contest/problem text.
+//   - Tokens prefixed with '-' exclude matching items (e.g. "-adt -ahc").
+//   - Tokens containing ',' or '|' match if ANY alternative matches (e.g. "abc,arc").
+//   - Multiple space-separated positive tokens must all match.
+func MatchesFilterQuery(query string, fields ...string) bool {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return true
+	}
+	lowerFields := make([]string, len(fields))
+	for i, f := range fields {
+		lowerFields[i] = strings.ToLower(f)
+	}
+	containsAny := func(needle string) bool {
+		for _, f := range lowerFields {
+			if strings.Contains(f, needle) {
+				return true
+			}
+		}
+		return false
+	}
+
+	for _, tok := range strings.Fields(q) {
+		if strings.HasPrefix(tok, "-") {
+			neg := strings.TrimPrefix(tok, "-")
+			if neg == "" {
+				continue
+			}
+			if containsAny(neg) {
+				return false
+			}
+			continue
+		}
+		// Support comma or pipe OR alternatives, e.g. "abc,arc" or "abc|arc".
+		alts := strings.FieldsFunc(tok, func(r rune) bool { return r == ',' || r == '|' })
+		matched := false
+		for _, alt := range alts {
+			if alt != "" && containsAny(alt) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	return true
 }
 
 // Status represents a user's best submission outcome for a problem.

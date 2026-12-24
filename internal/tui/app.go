@@ -58,6 +58,7 @@ type userProfileLoadedMsg struct {
 type UserView interface {
 	SetData(user string, idx *domain.Index, subs []api.Submission, history []api.RatingEntry, acRank *api.RankInfo, profile *api.UserProfile, excludeExperimental bool)
 	SetSize(w, h int)
+	IsCapturingInput() bool
 	Update(msg tea.Msg) (UserView, tea.Cmd)
 	View() string
 }
@@ -113,7 +114,7 @@ func NewApp(client *api.Client, store *cache.Store, cfg config.Config, userView 
 		store:     store,
 		cfg:       cfg,
 		tab:       tabTable,
-		tableView: table.New(cfg.ShowDifficulty, cfg.HideSolvedContests),
+		tableView: table.New(cfg.ShowDifficulty, cfg.HideSolvedContests, cfg.HideADT),
 		userView:  userView,
 		spinner:   sp,
 		userInput: ui,
@@ -423,10 +424,15 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
-		// Don't intercept global shortcuts while the table search bar is active.
+		// Don't intercept global shortcuts while a tab's filter/search input is active.
 		if m.tab == tabTable && m.tableView.IsCapturingInput() {
 			var cmd tea.Cmd
 			m.tableView, cmd = m.tableView.Update(msg)
+			return m, cmd
+		}
+		if m.tab == tabUser && m.userView != nil && m.userView.IsCapturingInput() {
+			var cmd tea.Cmd
+			m.userView, cmd = m.userView.Update(msg)
 			return m, cmd
 		}
 
@@ -434,6 +440,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "q":
 			m.cfg.ShowDifficulty = m.tableView.ShowDifficulty()
 			m.cfg.HideSolvedContests = m.tableView.HideSolvedContests()
+			m.cfg.HideADT = m.tableView.HideADT()
 			_ = config.Save(m.cfg)
 			return m, tea.Quit
 		case "tab", "shift+tab":
@@ -602,8 +609,8 @@ func (m AppModel) renderHelpModal() string {
 		"Table of Contests:",
 		"  h / j / k / l     Move selection across contests & problems",
 		"  1-5 or [ / ]      Switch category (ABC, ARC, AGC, AHC, Others)",
-		"  /                 Search contests or problems (Esc to clear)",
-		"  d / f             Toggle difficulty colors / hide all-AC contests",
+		"  /                 Filter contests/problems (supports abc,arc and -adt)",
+		"  a / d / f         Toggle hide-ADT / difficulty colors / hide all-AC contests",
 		"  Enter / o         Open problem on atcoder.jp in browser",
 		"  y                 Copy problem URL to clipboard",
 		"",
@@ -611,6 +618,8 @@ func (m AppModel) renderHelpModal() string {
 		"  1 / 2 / 3         Jump to Recommendations / Progress Charts / Difficulty Pies",
 		"  j / k / PgDn/PgUp Scroll or move through recommendations",
 		"  Enter / o         Open selected recommended problem",
+		"  c                 Cycle contest filter (No ADT / ABC / ARC / AGC / ABC+ARC / All)",
+		"  /                 Custom filter expression (e.g. abc,arc -adt)",
 		"  n                 Cycle recommendation count (10 / 50 / 100)",
 		"  x                 Toggle experimental problems in recommendations",
 		"",

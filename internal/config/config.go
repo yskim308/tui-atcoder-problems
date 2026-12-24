@@ -17,6 +17,7 @@ type Config struct {
 	ShowDifficulty      bool   `toml:"show_difficulty"`
 	ExcludeExperimental bool   `toml:"exclude_experimental"`
 	HideSolvedContests  bool   `toml:"hide_solved_contests"`
+	HideADT             bool   `toml:"hide_adt"`
 }
 
 // Default returns sensible default preferences.
@@ -25,6 +26,7 @@ func Default() Config {
 		ShowDifficulty:      true,
 		ExcludeExperimental: true,
 		HideSolvedContests:  false,
+		HideADT:             true,
 	}
 }
 

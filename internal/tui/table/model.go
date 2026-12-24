@@ -32,6 +32,7 @@ type Model struct {
 
 	showDifficulty     bool
 	hideSolvedContests bool
+	hideADT            bool
 
 	searching   bool
 	searchInput textinput.Model
@@ -42,9 +43,9 @@ type Model struct {
 }
 
 // New creates a new Table of Contests model.
-func New(showDifficulty, hideSolved bool) Model {
+func New(showDifficulty, hideSolved, hideADT bool) Model {
 	ti := textinput.New()
-	ti.Placeholder = "Search contest or problem..."
+	ti.Placeholder = "Filter (e.g. abc,arc -adt)..."
 	ti.CharLimit = 64
 	ti.Width = 32
 
@@ -52,6 +53,7 @@ func New(showDifficulty, hideSolved bool) Model {
 		categories:         domain.AllCategories(),
 		showDifficulty:     showDifficulty,
 		hideSolvedContests: hideSolved,
+		hideADT:            hideADT,
 		searchInput:        ti,
 	}
 }
@@ -80,6 +82,9 @@ func (m Model) ShowDifficulty() bool { return m.showDifficulty }
 // HideSolvedContests returns the current hide-solved toggle.
 func (m Model) HideSolvedContests() bool { return m.hideSolvedContests }
 
+// HideADT returns the current hide-ADT toggle.
+func (m Model) HideADT() bool { return m.hideADT }
+
 func (m *Model) rebuildRows() {
 	if m.index == nil {
 		m.rows = nil
@@ -87,10 +92,13 @@ func (m *Model) rebuildRows() {
 	}
 	cat := m.categories[m.categoryIdx]
 	src := m.index.ByCategory[cat]
-	q := strings.ToLower(strings.TrimSpace(m.searchQuery))
+	q := strings.TrimSpace(m.searchQuery)
 
 	filtered := make([]domain.ContestRow, 0, len(src))
 	for _, r := range src {
+		if m.hideADT && domain.IsADTContest(r.Contest.ID) {
+			continue
+		}
 		if m.hideSolvedContests && r.AllAC {
 			continue
 		}
@@ -109,17 +117,12 @@ func (m *Model) rebuildRows() {
 }
 
 func matchesQuery(r domain.ContestRow, q string) bool {
-	if strings.Contains(strings.ToLower(r.Contest.ID), q) ||
-		strings.Contains(strings.ToLower(r.Contest.Title), q) {
-		return true
-	}
+	fields := make([]string, 0, 2+len(r.Problems)*2)
+	fields = append(fields, r.Contest.ID, r.Contest.Title)
 	for _, p := range r.Problems {
-		if strings.Contains(strings.ToLower(p.Title), q) ||
-			strings.Contains(strings.ToLower(p.ID), q) {
-			return true
-		}
+		fields = append(fields, p.ID, p.Title)
 	}
-	return false
+	return domain.MatchesFilterQuery(q, fields...)
 }
 
 func (m *Model) clampCol() {
@@ -302,6 +305,10 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			m.hideSolvedContests = !m.hideSolvedContests
 			m.cursorRow, m.rowOffset = 0, 0
 			m.rebuildRows()
+		case "a":
+			m.hideADT = !m.hideADT
+			m.cursorRow, m.rowOffset = 0, 0
+			m.rebuildRows()
 		case "enter", "o":
 			if p, ok := m.SelectedProblem(); ok {
 				return m, func() tea.Msg { return OpenURLMsg{URL: p.URL} }
@@ -399,7 +406,12 @@ func (m Model) renderSubBar() string {
 	for i, cat := range m.categories {
 		count := 0
 		if m.index != nil {
-			count = len(m.index.ByCategory[cat])
+			for _, r := range m.index.ByCategory[cat] {
+				if m.hideADT && domain.IsADTContest(r.Contest.ID) {
+					continue
+				}
+				count++
+			}
 		}
 		label := fmt.Sprintf("%d:%s(%d)", i+1, cat.Label(), count)
 		if i == m.categoryIdx {
@@ -424,6 +436,9 @@ func (m Model) renderSubBar() string {
 		flags = append(flags, "/ "+m.searchInput.View())
 	} else if m.searchQuery != "" {
 		flags = append(flags, lipgloss.NewStyle().Foreground(lipgloss.Color("#E6D200")).Render(fmt.Sprintf("search:%q", m.searchQuery)))
+	}
+	if m.hideADT {
+		flags = append(flags, lipgloss.NewStyle().Foreground(lipgloss.Color("#61AFEF")).Render("[no-ADT]"))
 	}
 	if m.hideSolvedContests {
 		flags = append(flags, lipgloss.NewStyle().Foreground(lipgloss.Color("#4ADE80")).Render("[hide-AC]"))
@@ -523,7 +538,7 @@ func (m Model) renderDetailFooter() string {
 		diffStyled,
 		p.SolverCount,
 		statusStyled,
-		lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E")).Render("[Enter/o: open · y: copy · /: search · d: diff · f: hide-AC]"),
+		lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E")).Render("[Enter/o: open · y: copy · /: filter · a: no-ADT · d: diff · f: hide-AC]"),
 	)
 
 	return divider + "\n" + line1 + "\n" + line2

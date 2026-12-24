@@ -16,19 +16,17 @@ func renderRecommendationsSection(
 	itemIdx int,
 	scrollOffsets [3]int,
 	focused bool,
-	excludeExp bool,
+	filter domain.RecFilter,
+	filtering bool,
+	filterInputView string,
 	limit int,
 	width int,
 ) string {
 	var b strings.Builder
 
-	ratingLabel := fmt.Sprintf("Rating: %d", rec.Rating)
-	if !rec.IsRated {
-		ratingLabel = fmt.Sprintf("Unrated (using %d)", rec.Rating)
-	}
-	expLabel := "exp: hidden"
-	if !excludeExp {
-		expLabel = "exp: shown"
+	expLabel := "exp: off"
+	if !filter.ExcludeExperimental {
+		expLabel = "exp: on"
 	}
 
 	var limitPills []string
@@ -41,10 +39,26 @@ func renderRecommendationsSection(
 		}
 	}
 
+	presetPill := lipgloss.NewStyle().
+		Bold(true).
+		Foreground(lipgloss.Color("#0F172A")).
+		Background(lipgloss.Color("#4ADE80")).
+		Padding(0, 1).
+		Render(filter.Preset.Label())
+
 	title := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#61AFEF")).Render("1. Recommendations")
-	meta := lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E")).Render(
-		fmt.Sprintf("  %s · %s · show: ", ratingLabel, expLabel),
-	) + strings.Join(limitPills, " ") + lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E")).Render("  [h/l: bucket · j/k: scroll · n: 10/50/100 · x: exp · Enter/o: open]")
+	muted := lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E"))
+	meta := muted.Render("  contest: ") + presetPill +
+		muted.Render(" · show: ") + strings.Join(limitPills, " ") +
+		muted.Render(" · "+expLabel)
+
+	if filtering {
+		meta += muted.Render("  / ") + filterInputView
+	} else if filter.Query != "" {
+		meta += "  " + lipgloss.NewStyle().Foreground(lipgloss.Color("#E6D200")).Render(fmt.Sprintf("filter:%q", filter.Query))
+	} else {
+		meta += muted.Render("  [c: contest · /: filter · n: 10/50/100 · x: exp · Enter/o: open]")
+	}
 	b.WriteString(title + meta + "\n")
 
 	buckets := []struct {
