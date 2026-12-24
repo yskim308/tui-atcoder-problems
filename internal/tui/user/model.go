@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -28,11 +27,10 @@ type Model struct {
 	acRank              *api.RankInfo
 	profile             *api.UserProfile
 	excludeExperimental bool
-	recLimitIdx         int // index into recLimits (10, 50, 100)
-	recPresetIdx        int // index into domain.AllRecContestPresets()
-	filtering           bool
-	filterInput         textinput.Model
-	filterQuery         string
+	recLimitIdx         int                  // index into recLimits (10, 50, 100)
+	contestFilter       domain.ContestFilter // LeetCode-style Include/Exclude contest filter
+	filterModalOpen     bool
+	filterCursor        int
 
 	rec   domain.Recommendations
 	stats domain.UserStats
@@ -53,20 +51,16 @@ type Model struct {
 
 // New creates a new User tab model.
 func New() *Model {
-	ti := textinput.New()
-	ti.Placeholder = "e.g. abc,arc -adt"
-	ti.CharLimit = 64
-	ti.Width = 24
 	return &Model{
 		excludeExperimental: true,
-		filterInput:         ti,
+		contestFilter:       domain.DefaultContestFilter(),
 		vp:                  viewport.New(80, 20),
 	}
 }
 
-// IsCapturingInput reports whether the recommendation filter input is focused.
+// IsCapturingInput reports whether the filter box modal is open.
 func (m *Model) IsCapturingInput() bool {
-	return m.filtering
+	return m.filterModalOpen
 }
 
 // SetData updates all backing data and recomputes recommendations and statistics.
@@ -100,15 +94,9 @@ func (m *Model) recLimit() int {
 }
 
 func (m *Model) recFilter() domain.RecFilter {
-	presets := domain.AllRecContestPresets()
-	preset := domain.RecPresetNoADT
-	if m.recPresetIdx >= 0 && m.recPresetIdx < len(presets) {
-		preset = presets[m.recPresetIdx]
-	}
 	return domain.RecFilter{
 		ExcludeExperimental: m.excludeExperimental,
-		Preset:              preset,
-		Query:               m.filterQuery,
+		Contests:            m.contestFilter,
 	}
 }
 
@@ -189,8 +177,6 @@ func (m *Model) refreshContent() {
 		m.recScroll,
 		m.activeSection == 0,
 		m.recFilter(),
-		m.filtering,
-		m.filterInput.View(),
 		m.recLimit(),
 		m.width,
 	)
@@ -209,37 +195,48 @@ func (m *Model) refreshContent() {
 func (m *Model) Update(msg tea.Msg) (tui.UserView, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
-		if m.filtering {
+		if m.filterModalOpen {
+			groups := domain.AllContestGroups()
 			switch msg.String() {
-			case "esc":
-				m.filtering = false
-				m.filterInput.Blur()
-				m.filterQuery = ""
-				m.filterInput.SetValue("")
+			case "esc", "enter", "f", "q":
+				m.filterModalOpen = false
+				return m, nil
+			case "j", "down":
+				m.filterCursor = (m.filterCursor + 1) % len(groups)
+				return m, nil
+			case "k", "up":
+				m.filterCursor = (m.filterCursor - 1 + len(groups)) % len(groups)
+				return m, nil
+			case " ":
+				m.contestFilter.Cycle(groups[m.filterCursor])
 				m.recScroll = [3]int{}
 				m.recItemIdx = 0
 				m.recompute()
 				m.refreshContent()
 				return m, nil
-			case "enter":
-				m.filtering = false
-				m.filterInput.Blur()
-				m.filterQuery = m.filterInput.Value()
+			case "i", "+":
+				m.contestFilter.ToggleState(groups[m.filterCursor], domain.FilterInclude)
 				m.recScroll = [3]int{}
 				m.recItemIdx = 0
 				m.recompute()
 				m.refreshContent()
 				return m, nil
-			default:
-				var cmd tea.Cmd
-				m.filterInput, cmd = m.filterInput.Update(msg)
-				m.filterQuery = m.filterInput.Value()
+			case "e", "-":
+				m.contestFilter.ToggleState(groups[m.filterCursor], domain.FilterExclude)
 				m.recScroll = [3]int{}
 				m.recItemIdx = 0
 				m.recompute()
 				m.refreshContent()
-				return m, cmd
+				return m, nil
+			case "0", "backspace":
+				m.contestFilter = domain.DefaultContestFilter()
+				m.recScroll = [3]int{}
+				m.recItemIdx = 0
+				m.recompute()
+				m.refreshContent()
+				return m, nil
 			}
+			return m, nil
 		}
 
 		switch msg.String() {
@@ -263,30 +260,9 @@ func (m *Model) Update(msg tea.Msg) (tui.UserView, tea.Cmd) {
 			m.recompute()
 			m.refreshContent()
 			return m, nil
-		case "c":
-			presets := domain.AllRecContestPresets()
-			m.recPresetIdx = (m.recPresetIdx + 1) % len(presets)
-			m.recScroll = [3]int{}
-			m.recItemIdx = 0
-			m.recompute()
-			m.refreshContent()
+		case "f":
+			m.filterModalOpen = true
 			return m, nil
-		case "/":
-			m.activeSection = 0
-			m.filtering = true
-			m.filterInput.Focus()
-			m.refreshContent()
-			return m, textinput.Blink
-		case "esc":
-			if m.filterQuery != "" {
-				m.filterQuery = ""
-				m.filterInput.SetValue("")
-				m.recScroll = [3]int{}
-				m.recItemIdx = 0
-				m.recompute()
-				m.refreshContent()
-				return m, nil
-			}
 		case "n":
 			m.recLimitIdx = (m.recLimitIdx + 1) % len(recLimits)
 			m.recompute()
@@ -365,10 +341,13 @@ func (m *Model) Update(msg tea.Msg) (tui.UserView, tea.Cmd) {
 	return m, cmd
 }
 
-// View renders the User tab header + scrollable body (Hero Profile -> Recommendations -> Progress -> Pies).
+// View renders the User tab header + scrollable body (or Filter modal when open).
 func (m *Model) View() string {
 	if m.width <= 0 || m.height <= 0 {
 		return ""
+	}
+	if m.filterModalOpen {
+		return renderFilterModal(m.contestFilter, m.filterCursor, m.width, m.height)
 	}
 	return m.renderHeader() + "\n\n" + m.vp.View()
 }

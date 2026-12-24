@@ -17,8 +17,6 @@ func renderRecommendationsSection(
 	scrollOffsets [3]int,
 	focused bool,
 	filter domain.RecFilter,
-	filtering bool,
-	filterInputView string,
 	limit int,
 	width int,
 ) string {
@@ -39,26 +37,18 @@ func renderRecommendationsSection(
 		}
 	}
 
-	presetPill := lipgloss.NewStyle().
+	filterPill := lipgloss.NewStyle().
 		Bold(true).
 		Foreground(lipgloss.Color("#0F172A")).
 		Background(lipgloss.Color("#4ADE80")).
 		Padding(0, 1).
-		Render(filter.Preset.Label())
+		Render(filter.Contests.Summary())
 
 	title := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#61AFEF")).Render("1. Recommendations")
 	muted := lipgloss.NewStyle().Foreground(lipgloss.Color("#7F848E"))
-	meta := muted.Render("  contest: ") + presetPill +
+	meta := muted.Render("  filter: ") + filterPill +
 		muted.Render(" · show: ") + strings.Join(limitPills, " ") +
-		muted.Render(" · "+expLabel)
-
-	if filtering {
-		meta += muted.Render("  / ") + filterInputView
-	} else if filter.Query != "" {
-		meta += "  " + lipgloss.NewStyle().Foreground(lipgloss.Color("#E6D200")).Render(fmt.Sprintf("filter:%q", filter.Query))
-	} else {
-		meta += muted.Render("  [c: contest · /: filter · n: 10/50/100 · x: exp · Enter/o: open]")
-	}
+		muted.Render(" · "+expLabel+"  [f: filter · n: 10/50/100 · x: exp · Enter/o: open]")
 	b.WriteString(title + meta + "\n")
 
 	buckets := []struct {

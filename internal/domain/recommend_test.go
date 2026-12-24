@@ -41,7 +41,10 @@ func TestBuildRecommendations(t *testing.T) {
 	}
 
 	idx := BuildIndex(res, subs)
-	rec := BuildRecommendations(idx, history, RecFilter{ExcludeExperimental: true, Preset: RecPresetNoADT}, 5)
+	rec := BuildRecommendations(idx, history, RecFilter{
+		ExcludeExperimental: true,
+		Contests:            DefaultContestFilter(),
+	}, 5)
 
 	if rec.Rating != 1000 || !rec.IsRated {
 		t.Fatalf("expected rating 1000 rated, got %d (%v)", rec.Rating, rec.IsRated)
@@ -57,7 +60,7 @@ func TestBuildRecommendations(t *testing.T) {
 	}
 }
 
-func TestRecommendationContestFiltersAndQuery(t *testing.T) {
+func TestContestIncludeExcludeFilter(t *testing.T) {
 	dMod := 1000.0
 	res := &api.Resources{
 		Problems: []api.MergedProblem{
@@ -76,27 +79,26 @@ func TestRecommendationContestFiltersAndQuery(t *testing.T) {
 	idx := BuildIndex(res, nil)
 	history := []api.RatingEntry{{IsRated: true, NewRating: 1000}}
 
-	// Default NoADT hides adt_*
-	noADT := BuildRecommendations(idx, history, RecFilter{Preset: RecPresetNoADT}, 10)
-	if len(noADT.Moderate) != 3 {
-		t.Fatalf("NoADT: got %d, want 3", len(noADT.Moderate))
+	// Default filter excludes ADT.
+	defRec := BuildRecommendations(idx, history, RecFilter{Contests: DefaultContestFilter()}, 10)
+	if len(defRec.Moderate) != 3 {
+		t.Fatalf("default (-ADT): got %d, want 3", len(defRec.Moderate))
 	}
 
-	// ABC only
-	abcOnly := BuildRecommendations(idx, history, RecFilter{Preset: RecPresetABC}, 10)
-	if len(abcOnly.Moderate) != 1 || abcOnly.Moderate[0].Problem.ContestID != "abc350" {
-		t.Fatalf("ABC only: got %+v", abcOnly.Moderate)
+	// Manually Include ABC + ARC.
+	incFilter := ContestFilter{}
+	incFilter.Set(GroupABC, FilterInclude)
+	incFilter.Set(GroupARC, FilterInclude)
+	incRec := BuildRecommendations(idx, history, RecFilter{Contests: incFilter}, 10)
+	if len(incRec.Moderate) != 2 || incFilter.Summary() != "+ABC +ARC" {
+		t.Fatalf("include ABC+ARC: got %d (%q), want 2", len(incRec.Moderate), incFilter.Summary())
 	}
 
-	// ABC + ARC
-	abcArc := BuildRecommendations(idx, history, RecFilter{Preset: RecPresetABCARC}, 10)
-	if len(abcArc.Moderate) != 2 {
-		t.Fatalf("ABC+ARC: got %d, want 2", len(abcArc.Moderate))
-	}
-
-	// Query with OR and negation: "abc,arc -arc170"
-	qRec := BuildRecommendations(idx, history, RecFilter{Preset: RecPresetAll, Query: "abc,arc -arc170"}, 10)
-	if len(qRec.Moderate) != 1 || qRec.Moderate[0].Problem.ContestID != "abc350" {
-		t.Fatalf("Query filter: got %+v", qRec.Moderate)
+	// Manually Exclude ADT + AGC.
+	excFilter := DefaultContestFilter()
+	excFilter.Set(GroupAGC, FilterExclude)
+	excRec := BuildRecommendations(idx, history, RecFilter{Contests: excFilter}, 10)
+	if len(excRec.Moderate) != 2 || excFilter.Summary() != "-AGC -ADT" {
+		t.Fatalf("exclude AGC+ADT: got %d (%q), want 2", len(excRec.Moderate), excFilter.Summary())
 	}
 }
